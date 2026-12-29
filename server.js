@@ -290,6 +290,11 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
     });
   }
 
+  // Pages search engines may list. Rooms, matches, gifts and other personal links stay out of search.
+  const LISTED = ['/', '/arena', '/games', '/world', '/sky', '/draw', '/tombala', '/cup', '/privacy'];
+  const FIRST = new Set(['', 'arena', 'games', 'world', 'chat', 'sky', 'draw', 'tombala', 't', 'tv', 'cup', 'pixels', 'gift', 'knowme', 'play', 'privacy']);
+  const siteOf = req => { const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http', host = /^[\w.:-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'; return process.env.ORIGIN || `${proto}://${host}`; };
+
   // Link previews in WhatsApp and similar apps need the title in the HTML itself.
   function page(req, res, p) {
     let title = `23.59 PARTY | New Year Cup ${targetYear()}`, desc = 'New Year Cup: the countries are competing! Count down with the whole world, play tombala and win for your country.';
@@ -298,13 +303,21 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
     if (k === 'sky') { title = 'One sky for the whole world 🎆'; desc = 'Launch a firework. Everyone on Earth sees it, live.'; }
     if (k === 'draw') { title = '🎨 Draw War: draw for your country'; desc = 'One drawing for the whole world. You get the pen for 4 seconds every minute.'; }
     if (k === 'arena') { title = id === 'chain' ? '⛓️ Your country is chained together. Can you make it?' : '🌍 Country balls, 15 mini-games, one winner'; desc = 'Play for your country or team up with friends. Free, in the browser, no install.'; const r = id === 'r' && arena.rooms.get(p.split('/')[3]), h = r?.priv && r.members.get(r.host)?.user.nick; if (h) title = r.mode === 'crew' ? `⛓️ ${h} wants you on the team` : `⚔️ ${h} challenges you`; }
+    if (k === 'games') { title = 'New Year party games in the browser | 23.59 PARTY'; desc = 'Tombala, Draw War, 12 Grapes, Stop at Midnight and more. Free, on phone and desktop, no sign-up.'; }
+    if (k === 'world') { title = 'Midnight around the world, live | 23.59 PARTY'; desc = 'See where the New Year has already started, with a countdown for every country and its traditions.'; }
+    if (k === 'tombala') { title = 'Tombala Night: play online with friends | 23.59 PARTY'; desc = 'Live tombala tables for up to 60 players, with a TV view and secret messages. Free, no install.'; }
+    if (k === 'cup') { title = 'Country Cup: the New Year quiz between countries | 23.59 PARTY'; desc = 'Play the qualifier, make the squad and meet another country live.'; }
+    if (k === 'privacy') { title = 'Privacy and rules | 23.59 PARTY'; desc = 'What 23.59 PARTY stores, for how long, and the rules of the site.'; }
     if (['gift', 'knowme'].includes(k) && id) {
       const l = db.get('SELECT body FROM links WHERE id=? AND kind=?', id, k), b = l && JSON.parse(l.body);
       if (b) title = k === 'gift' ? `🎁 ${b.to}, ${b.from} left you a gift` : `How well do you know ${b.from}?`;
     }
-    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http', host = /^[\w.:-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost';
-    const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('{{title}}', () => esc(title)).replaceAll('{{desc}}', () => esc(desc)).replaceAll('{{origin}}', () => esc(process.env.ORIGIN ?? `${proto}://${host}`)).replace('/style.css"', `/style.css?v=${BOOT}"`).replace('/app.js"', `/app.js?v=${BOOT}"`);
-    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP }); res.end(html);
+    const origin = siteOf(req), clean = p.length > 1 ? p.replace(/\/+$/, '') || '/' : p, listed = LISTED.includes(clean), known = FIRST.has(k);
+    let seo = listed ? `<link rel="canonical" href="${esc(origin + clean)}">\n<meta property="og:url" content="${esc(origin + clean)}">` : '<meta name="robots" content="noindex">';
+    // Fixed text only: nothing a visitor typed goes into this block.
+    if (clean === '/') seo += `\n<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': ['VideoGame', 'WebApplication'], name: '23.59 PARTY', alternateName: 'New Year Cup', url: origin + '/', image: origin + '/og.png', description: desc, applicationCategory: 'GameApplication', operatingSystem: 'Web', gamePlatform: 'Web browser', playMode: ['SinglePlayer', 'MultiPlayer'], inLanguage: ['en', 'tr', 'zh', 'hi', 'es', 'ar', 'fr', 'bn', 'pt', 'ru', 'id'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, author: { '@type': 'Person', '@id': 'https://baha.is-a.dev/#person', name: 'Baha Yenici', url: 'https://baha.is-a.dev/' } }).replaceAll('<', '\\u003c')}</script>`;
+    const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('{{title}}', () => esc(title)).replaceAll('{{desc}}', () => esc(desc)).replaceAll('{{origin}}', () => esc(origin)).replace('{{seo}}', () => seo).replace('/style.css"', `/style.css?v=${BOOT}"`).replace('/app.js"', `/app.js?v=${BOOT}"`);
+    res.writeHead(known ? 200 : 404, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP }); res.end(html);
   }
 
   const server = http.createServer(async (req, res) => {
@@ -344,6 +357,8 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
         const svg = p.endsWith('svg'); res.writeHead(200, { 'Content-Type': svg ? 'image/svg+xml' : 'application/json', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
         return res.end(req.method === 'HEAD' ? undefined : svg ? badge(visits().visits) : JSON.stringify(visits()));
       }
+      if (p === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /ad/\n\nSitemap: ${siteOf(req)}/sitemap.xml\n`); }
+      if (p === '/sitemap.xml') { res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${LISTED.map(x => `<url><loc>${esc(siteOf(req) + x)}</loc></url>`).join('')}</urlset>\n`); }
       if (p === '/ads.txt') { res.writeHead(ads.adsTxt ? 200 : 404, { 'Content-Type': 'text/plain' }); return res.end(ads.adsTxt ?? ''); }
       const f = path.join(PUB, path.normalize(p));
       if (f.startsWith(PUB + path.sep) && path.extname(f) && path.extname(f) !== '.html') {
