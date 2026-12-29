@@ -46,7 +46,7 @@ export const needMe = async () => S.me ?? profile();
 // Campaign word from ?k=, kept for this tab only and sent as a daily count.
 export const source = () => { try { const k = new URLSearchParams(location.search).get('k'); if (k) sessionStorage.k = k; return sessionStorage.k; } catch {} };
 export async function share(text, path) {
-  const url = location.origin + path + '?k=share';
+  const url = location.origin + path + (path.includes('?') ? '&' : '?') + 'k=share';
   if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ text, url }); } catch {} return; }
   await dialog(html`<form class="stack"><h2>${t('share')}</h2><p>${text}</p><input readonly value="${url}" aria-label="link"><div class="row"><a class="btn sun" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}">WhatsApp</a><button>${t('copied').split(' ')[0]} ⧉</button><button type="button" class="ghost" data-x>${t('cancel')}</button></div></form>`,
     async () => { await navigator.clipboard.writeText(text + ' ' + url); toast(t('copied')); });

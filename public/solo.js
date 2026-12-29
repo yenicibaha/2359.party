@@ -7,17 +7,24 @@ let ac; const bell = (f = 660, len = 1.1) => { try { ac ??= new AudioContext(); 
 const frame = (k, how, body) => html`<div class="stack"><h1>${t('g_' + k, { y: S.world.year })}</h1><p class="dim">${how}</p>${body}${ad('game')}</div>`;
 
 export const grapes = () => ({ html: frame('grapes', t('grapeHow'), html`<div class="stage"></div>`), mount(root) {
-  const el = $('.stage', root); let timers = [];
+  const el = $('.stage', root); let timers = [], raf;
   const idle = extra => { put(el, html`${extra}<button class="tap" data-go>${extra ? t('again') : t('start')}</button>`); $('[data-go]', el).onclick = async () => { if (extra) await adBreak(); if (el.isConnected) play(); }; };
+  // A ring closes in on the grape and touches it exactly on the bell. Two warm-up strokes come first.
   function play() {
-    const gap = 1000, t0 = performance.now() + 1500, hit = Array(12).fill(false);
-    put(el, html`<div class="huge" data-n>🔔</div><div class="recent" data-g>${hit.map(() => html`<span>·</span>`)}</div><button class="tap" data-eat>${t('eat')} 🍇</button>`);
-    for (let i = 0; i < 12; i++) timers.push(setTimeout(() => { bell(); $('[data-n]', el).textContent = i + 1; }, t0 + i * gap - performance.now()));
-    $('[data-eat]', el).onpointerdown = () => { const i = Math.round((performance.now() - t0) / gap); if (i < 0 || i > 11 || hit[i]) return; if (Math.abs(performance.now() - t0 - i * gap) < 190) { hit[i] = true; $('[data-g]', el).children[i].textContent = '🍇'; } else $('[data-g]', el).children[i].textContent = '×'; };
-    $('[data-eat]', el).onkeydown = e => { if ([' ', 'Enter'].includes(e.key) && !e.repeat) { e.preventDefault(); e.currentTarget.onpointerdown(); } };
-    timers.push(setTimeout(() => { const n = hit.filter(Boolean).length; idle(html`<div class="huge">${n}/12</div><p>${t('best', { n: best('grapes', n, (a, b) => a > b) })}</p><button class="sun" data-sh>${t('share')}</button>`); $('[data-sh]', el).onclick = () => share(t('sGrape', { n }), '/play/grapes'); }, 1500 + 12 * gap));
+    const gap = 1400, warm = 2, near = 260, t0 = performance.now() + 1700 + warm * gap, got = Array(12 + warm).fill(null), when = i => t0 + (i - warm) * gap;
+    put(el, html`<p class="gnum num" data-n>${t('gpTry')}</p><button class="gtap" data-eat aria-label="${t('eat')}"><i class="gring"></i><span aria-hidden="true">🍇</span></button><p class="gsay" data-say role="status">&nbsp;</p><div class="recent gdots" data-g>${got.slice(warm).map(() => html`<span></span>`)}</div>`);
+    const ring = $('.gring', el), num = $('[data-n]', el), tap = $('[data-eat]', el); let beat = 0;
+    const say = (k, c) => { const x = $('[data-say]', el); x.textContent = t(k); x.dataset.c = c; }, mark = (i, ok) => { got[i] = ok; const d = $('[data-g]', el).children[i - warm]; if (d) { d.textContent = ok ? '🍇' : '×'; d.className = ok ? 'ok' : 'no'; } };
+    const hit = () => { const now = performance.now(), i = Math.max(0, Math.min(got.length - 1, Math.round((now - when(0)) / gap))), d = now - when(i); if (got[i] != null || d < -gap / 2) return; const ok = Math.abs(d) <= near; mark(i, ok); say(ok ? 'gpOk' : d < 0 ? 'gpEarly' : 'gpLate', ok ? 'ok' : 'no'); if (ok) { bell(990, .25); navigator.vibrate?.(25); tap.classList.remove('ate'); void tap.offsetWidth; tap.classList.add('ate'); } };
+    tap.onpointerdown = hit; tap.onkeydown = e => { if ([' ', 'Enter'].includes(e.key) && !e.repeat) { e.preventDefault(); hit(); } };
+    const loop = () => {
+      if (!el.isConnected) return; const now = performance.now(), k = Math.max(0, Math.min(1, (when(beat) - now) / gap)); ring.style.transform = `scale(${1 + k * 1.05})`; ring.style.opacity = when(beat) - now > gap ? 0 : 1 - k * .6;
+      if (now >= when(beat)) { bell(); beat++; num.textContent = beat <= warm ? t('gpTry') : `${beat - warm}/12`; } const last = beat - 1; if (last >= 0 && got[last] == null && now > when(last) + near) { mark(last, false); say('gpLate', 'no'); }
+      if (beat < got.length || got[got.length - 1] == null) raf = requestAnimationFrame(loop); else timers.push(setTimeout(done, 900));
+    }; raf = requestAnimationFrame(loop);
+    const done = () => { const n = got.slice(warm).filter(Boolean).length; idle(html`<div class="huge">${n}/12</div><p>${t('best', { n: best('grapes', n, (a, b) => a > b) })}</p><button class="sun" data-sh>${t('share')}</button>`); $('[data-sh]', el).onclick = () => share(t('sGrape', { n }), '/play/grapes'); };
   }
-  idle(''); return () => timers.forEach(clearTimeout);
+  idle(''); return () => { timers.forEach(clearTimeout); cancelAnimationFrame(raf); };
 } });
 
 export const stop = () => ({ html: frame('stop', t('stopHow'), html`<div class="stage"></div>`), mount(root) {
@@ -56,11 +63,15 @@ export const merge = gift => ({ html: frame('merge', gift ? t('giftHow', { t: IC
 } });
 
 const DARES = [['Dance for 20 seconds', '20 saniye dans et'], ['Call someone and sing “Happy New Year”', 'Birini ara, yılbaşı şarkısı söyle'], ['Everyone else drinks water', 'Senden başka herkes su içsin'], ['Tell your funniest memory of the year', 'Yılın en komik anını anlat'], ['Imitate someone in the room', 'Odadaki birini taklit et'], ['Do the dishes tonight', 'Bu gece bulaşıklar sende'], ['Make a promise for the new year', 'Yeni yıl için söz ver'], ['Pick the next song', 'Sıradaki şarkıyı seç'], ['Compliment everyone in the room', 'Odadaki herkese iltifat et'], ['Skip: pass it to someone', 'Pas: görevi birine devret']];
-export const wheel = () => ({ html: frame('wheel', t('d_wheel'), html`<div class="stage"><div class="pin"></div><div class="wheel"></div><h2 data-r aria-live="polite">&nbsp;</h2><button class="tap" data-sp>${t('spin')}</button></div><form class="row" data-add><input name="d" maxlength="80" required aria-label="${t('addDare')}" placeholder="${t('addDare')}" style="flex:1"><button class="alt">${t('add')}</button></form><ol class="dim" data-l></ol>`), mount(root) {
-  const list = DARES.map((d, i) => tr('dares', i, d)), w = $('.wheel', root), col = ['#ff6b3d', '#ffd93b', '#17605f', '#ffa9cb', '#c5202e']; let a = 0, tm;
-  const paint = () => { const s = 360 / list.length; w.style.background = `conic-gradient(${list.map((_, i) => `${col[i % 5 + (i === list.length - 1 && i % 5 === 0 ? 1 : 0)]} ${i * s}deg ${(i + 1) * s}deg`)})`; put($('[data-l]', root), html`${list.map(x => html`<li>${x}</li>`)}`); }; paint();
-  $('[data-sp]', root).onclick = e => { const b = e.currentTarget; b.disabled = true; a += 1440 + Math.random() * 360; w.style.transform = `rotate(${a}deg)`; $('[data-r]', root).textContent = '…'; tm = setTimeout(() => { $('[data-r]', root).textContent = list[Math.floor((360 - a % 360) % 360 / (360 / list.length))]; b.disabled = false; bell(); }, 4100); };
-  $('[data-add]', root).onsubmit = e => { e.preventDefault(); list.push(e.target.elements.d.value); e.target.reset(); paint(); };
+export const wheel = () => ({ html: frame('wheel', t('d_wheel'), html`<div class="stage"><div class="pin"></div><div class="wheel"></div><h2 data-r aria-live="polite">&nbsp;</h2><button class="tap" data-sp>${t('spin')}</button></div><form class="row" data-add><input name="d" maxlength="80" required aria-label="${t('addDare')}" placeholder="${t('addDare')}" style="flex:1"><button class="alt">${t('add')}</button></form><ol class="list dares" data-l></ol><div><button class="mini" data-reset hidden>${t('dReset')}</button></div>`), mount(root) {
+  // Your own list stays on this device.
+  const own = () => { try { const l = JSON.parse(localStorage.dares); return Array.isArray(l) && l.length > 1 ? l.slice(0, 40).map(x => String(x).slice(0, 80)) : null; } catch { return null; } }, first = () => DARES.map((d, i) => tr('dares', i, d)), keep = l => { try { l ? localStorage.dares = JSON.stringify(l) : localStorage.removeItem('dares'); } catch {} };
+  let list = own() ?? first(), busy = false; const w = $('.wheel', root), col = ['#ff6b3d', '#ffd93b', '#17605f', '#ffa9cb', '#c5202e']; let a = 0, tm;
+  const paint = () => { const s = 360 / list.length; w.style.background = `conic-gradient(${list.map((_, i) => `${col[i % 5 + (i === list.length - 1 && i % 5 === 0 ? 1 : 0)]} ${i * s}deg ${(i + 1) * s}deg`)})`; put($('[data-l]', root), html`${list.map((x, i) => html`<li><span>${x}</span><button class="mini" data-del="${i}" aria-label="${t('dDel')}: ${x}" title="${t('dDel')}" ${list.length < 3 || busy ? 'disabled' : ''}>×</button></li>`)}`); $('[data-reset]', root).hidden = !own(); }; paint();
+  $('[data-l]', root).onclick = e => { const b = e.target.closest('[data-del]'); if (!b || busy || list.length < 3) return; list.splice(+b.dataset.del, 1); keep(list); paint(); };
+  $('[data-reset]', root).onclick = () => { if (busy) return; keep(null); list = first(); paint(); };
+  $('[data-sp]', root).onclick = e => { const b = e.currentTarget; b.disabled = busy = true; paint(); a += 1440 + Math.random() * 360; w.style.transform = `rotate(${a}deg)`; $('[data-r]', root).textContent = '…'; tm = setTimeout(() => { $('[data-r]', root).textContent = list[Math.floor((360 - a % 360) % 360 / (360 / list.length))]; b.disabled = busy = false; paint(); bell(); }, 4100); };
+  $('[data-add]', root).onsubmit = e => { e.preventDefault(); const v = e.target.elements.d.value.trim(); if (!v || busy || list.length >= 40) return; list.push(v); keep(list); e.target.reset(); paint(); };
   return () => clearTimeout(tm);
 } });
 
@@ -73,19 +84,35 @@ const KM = [
   [['What annoys me most?', 'Beni en çok ne kızdırır?'], [['lateness', 'geç kalınması'], ['loud chewing', 'ağız şapırtısı'], ['being ignored', 'mesaja dönülmemesi'], ['losing a game', 'oyun kaybetmek']]],
 ];
 export const knowme = (id, link) => ({ html: frame('knowme', id ? t('kmTake', { n: link.from }) : t('kmMake'), html`<div data-b></div>`), mount(root) {
-  const el = $('[data-b]', root), ans = [];
-  const table = r => html`<h2>${t('friends')}</h2>${r.length ? html`<ul class="list">${r.map((x, i) => html`<li><span class="num">${i + 1}</span><span>${x.nick}</span><b>${x.score}/6</b></li>`)}</ul>` : html`<p class="dim">${t('none')}</p>`}`;
+  const el = $('[data-b]', root), ans = [], own = link?.qs, total = own?.length ?? link?.n ?? KM.length;
+  const table = r => html`<h2>${t('friends')}</h2>${r.length ? html`<ul class="list">${r.map((x, i) => html`<li><span class="num">${i + 1}</span><span>${x.nick}</span><b>${x.score}/${total}</b></li>`)}</ul>` : html`<p class="dim">${t('none')}</p>`}`;
   if (link?.mine) { put(el, html`<div class="stack"><div><button data-sh>${t('share')}</button></div>${table(link.results)}</div>`); $('[data-sh]', el).onclick = () => share(t('sKnow'), '/knowme/' + id); return; }
-  const ask = () => { const n = ans.length, q = KM[n], say = (i, x) => tr('km', n * 5 + i, x); put(el, html`<div class="panel stack"><p class="dim small">${ans.length + 1}/6</p><h2>${say(0, q[0])}</h2><div class="opts">${q[1].map((o, i) => html`<button data-o="${i}">${say(i + 1, o)}</button>`)}</div></div>`); el.onclick = async e => { const b = e.target.closest('[data-o]'); if (!b) return; ans.push(+b.dataset.o); if (ans.length < 6) return ask(); el.onclick = null; await done(); }; };
+  const text = n => (own ? [own[n].q, own[n].o] : [tr('km', n * 5, KM[n][0]), KM[n][1].map((o, i) => tr('km', n * 5 + i + 1, o))]);
+  const ask = () => { const n = ans.length, [q, o] = text(n); put(el, html`<div class="panel stack"><p class="dim small">${n + 1}/${total}</p><h2>${q}</h2><div class="opts">${o.map((x, i) => html`<button data-o="${i}">${x}</button>`)}</div></div>`); el.onclick = async e => { const b = e.target.closest('[data-o]'); if (!b) return; ans.push(+b.dataset.o); if (ans.length < total) return ask(); el.onclick = null; await done(); }; };
+  const made = async body => { const l = await api('link', { kind: 'knowme', ...body }); history.replaceState(null, '', '/knowme/' + l.id); put(el, html`<button data-sh>${t('share')}</button>`); $('[data-sh]', el).onclick = () => share(t('sKnow'), '/knowme/' + l.id); return share(t('sKnow'), '/knowme/' + l.id); };
   const done = async () => {
     if (!(await needMe())) { ans.pop(); return ask(); }
     try {
-      if (!id) { const l = await api('link', { kind: 'knowme', answers: ans }); history.replaceState(null, '', '/knowme/' + l.id); put(el, html`<button data-sh>${t('share')}</button>`); $('[data-sh]', el).onclick = () => share(t('sKnow'), '/knowme/' + l.id); return share(t('sKnow'), '/knowme/' + l.id); }
+      if (!id) return await made({ answers: ans });
       const r = await api('link/answer', { id, answers: ans }), l = await api('link?id=' + id);
-      put(el, html`<div class="stack"><div class="stage"><div class="huge">${r.score}/6</div><p>${t('kmRes', { n: r.score })}</p><a class="btn" href="/play/knowme">${t('makeOwn')}</a></div>${table(l.results)}</div>`);
+      put(el, html`<div class="stack"><div class="stage"><div class="huge">${r.score}/${total}</div><p>${t('kmRes', { n: r.score, m: total })}</p><a class="btn" href="/play/knowme">${t('makeOwn')}</a></div>${table(l.results)}</div>`);
     } catch (x) { oops(x); }
   };
-  ask();
+  // Your own questions: up to ten, with two to four answers each.
+  const write = () => {
+    const qs = [{ q: '', o: ['', '', '', ''], a: 0 }], read = () => qs.forEach((x, n) => { const f = $(`[data-q="${n}"]`, el); if (!f) return; x.q = $('[name=q]', f).value; x.o = [...f.querySelectorAll('[name=o]')].map(i => i.value); x.a = +(f.querySelector('input[type=radio]:checked')?.value ?? 0); });
+    const draw = focus => {
+      put(el, html`<form class="stack" data-own><p class="dim">${t('kmMark')}</p>${qs.map((x, n) => html`<fieldset class="panel stack" data-q="${n}"><div class="row between"><b>${t('kmQ', { n: n + 1 })}</b>${qs.length > 1 ? html`<button type="button" class="mini" data-rm="${n}">${t('dDel')}</button>` : ''}</div><input name="q" maxlength="120" required value="${x.q}" aria-label="${t('kmQ', { n: n + 1 })}">${x.o.map((o, i) => html`<div class="kmo"><input type="radio" name="r${n}" value="${i}" ${x.a === i ? 'checked' : ''} aria-label="${t('kmMark')} ${i + 1}"><input name="o" maxlength="60" ${i < 2 ? 'required' : ''} value="${o}" placeholder="${t('kmA', { n: i + 1 })}" aria-label="${t('kmA', { n: i + 1 })}"></div>`)}</fieldset>`)}<div class="row">${qs.length < 10 ? html`<button type="button" class="alt" data-more>${t('kmAdd')}</button>` : ''}<button>${t('makeLink')}</button></div></form>`);
+      if (focus) $(`[data-q="${qs.length - 1}"] [name=q]`, el).focus();
+    }; draw(true);
+    el.onclick = e => { const r = e.target.closest('[data-rm]'); if (r) { read(); qs.splice(+r.dataset.rm, 1); draw(); } else if (e.target.closest('[data-more]')) { read(); qs.push({ q: '', o: ['', '', '', ''], a: 0 }); draw(true); } };
+    el.onsubmit = async e => {
+      e.preventDefault(); read(); const out = [], answers = []; for (const [n, x] of qs.entries()) { const use = x.o.map((o, i) => [o.trim(), i]).filter(o => o[0]), a = use.findIndex(o => o[1] === x.a); if (use.length < 2 || a < 0) { toast(`${t('kmQ', { n: n + 1 })}: ${t('kmMark')}`); return $(`[data-q="${n}"] [name=q]`, el).focus(); } out.push({ q: x.q, o: use.map(o => o[0]) }); answers.push(a); }
+      if (!(await needMe())) return; try { await made({ qs: out, answers }); el.onclick = el.onsubmit = null; } catch (x) { oops(x); }
+    };
+  };
+  if (id) return ask();
+  put(el, html`<div class="opt3"><button data-own>${t('kmOwn')}</button><button class="alt" data-rdy>${t('kmReady')}</button></div>`); $('[data-own]', el).onclick = write; $('[data-rdy]', el).onclick = e => { e.stopPropagation(); ask(); };
 } });
 
 const FORT = [['✈️', 'an unplanned trip', 'plansız bir yolculuk'], ['💌', 'a message you’ve waited for', 'beklediğin bir mesaj'], ['🍀', 'ridiculous luck in small things', 'küçük şeylerde büyük şans'], ['🎤', 'a stage, ready or not', 'hazır ol ya da olma, bir sahne'], ['🐈', 'a new animal friend', 'yeni bir hayvan dost'], ['🍲', 'the best meal of your life', 'hayatının en güzel yemeği'], ['📚', 'a skill you’ll brag about', 'övüneceğin bir beceri'], ['🛋️', 'guilt-free laziness', 'suçluluk duymadan tembellik'], ['🔑', 'a new door, a new key', 'yeni bir kapı, yeni bir anahtar'], ['🤝', 'an old friend returns', 'eski bir dost geri döner'], ['💸', 'money found in an old coat', 'eski montta unutulmuş para'], ['🌱', 'something small that grows', 'büyüyen küçük bir şey'], ['😂', 'a laugh that hurts', 'karnını ağrıtan bir kahkaha'], ['🏆', 'a win nobody expected', 'kimsenin beklemediği bir zafer']];

@@ -14,17 +14,18 @@ export function boom(vol = .5, pan = 0) {
 export function chime(freq = 523, len = 1.6, vol = .16) { if (!audio.on || !navigator.userActivation?.hasBeenActive) return; const a = ctx(); if (!a) return; for (const [m, v] of [[1, 1], [2.01, .5], [2.98, .28], [4.2, .12]]) { const o = a.createOscillator(), g = a.createGain(), T = a.currentTime; o.frequency.value = freq * m; g.gain.setValueAtTime(vol * v, T); g.gain.exponentialRampToValueAtTime(.0001, T + len / m ** .4); o.connect(g).connect(a.destination); o.start(); o.stop(T + len); } }
 
 export class Fireworks {
-  constructor(cv, { skyline = false, quiet = false } = {}) { this.quiet = quiet; this.cv = cv; this.g = cv.getContext('2d'); this.shells = []; this.b = []; this.flash = 0; this.sky = skyline; this.count = 0; this.ro = new ResizeObserver(() => this.size()); this.ro.observe(cv); this.size(); this.last = performance.now(); this.loop = this.loop.bind(this); this.raf = requestAnimationFrame(this.loop); }
-  size() { const d = this.d = Math.min(2, devicePixelRatio || 1); this.W = this.cv.clientWidth || innerWidth; this.H = this.cv.clientHeight || innerHeight; this.cv.width = this.W * d; this.cv.height = this.H * d; if (this.sky) this.town(); }
+  constructor(cv, { skyline = false, quiet = false } = {}) { this.quiet = quiet; this.fine = 1; this.slow = 0; this.cv = cv; this.g = cv.getContext('2d'); this.shells = []; this.b = []; this.flash = 0; this.sky = skyline; this.count = 0; this.ro = new ResizeObserver(() => this.size()); this.ro.observe(cv); this.size(); this.last = performance.now(); this.loop = this.loop.bind(this); this.raf = requestAnimationFrame(this.loop); }
+  size() { const d = this.d = Math.min(this.fine < 1 ? 1 : this.sky && matchMedia('(pointer:coarse)').matches ? 1.5 : 2, devicePixelRatio || 1); this.W = this.cv.clientWidth || innerWidth; this.H = this.cv.clientHeight || innerHeight; this.cv.width = this.W * d; this.cv.height = this.H * d; if (this.sky) this.town(); }
   // x and y are fractions of the canvas; y is where the shell bursts.
   launch(x, y, kind = 'burst', hue, label) { if (this.shells.length > 40) return; this.shells.push({ x: x * this.W, x0: (x + rnd(-.04, .04)) * this.W, y1: y * this.H, y0: this.H * (this.sky ? .93 : 1), t: 0, ms: rnd(.7, .95), kind, hue: hue ?? HUES[Math.floor(Math.random() * HUES.length)], label }); }
   explode(x, y, kind, hue, label, k = 1) {
-    if (this.count > 5200) return; const ps = [], sc = Math.min(this.W, this.H * 1.2) * .34 * k, add = (vx, vy, life = 1, h) => ps.push({ x, y, px: x, py: y, vx: vx * sc, vy: vy * sc, life: life * rnd(.85, 1.15), h });
+    if (this.count > 5200 * this.fine ** 2) return; let ps = []; const sc = Math.min(this.W, this.H * 1.2) * .34 * k, add = (vx, vy, life = 1, h) => ps.push({ x, y, px: x, py: y, vx: vx * sc, vy: vy * sc, life: life * rnd(.85, 1.15), h });
     if (kind === 'ring') for (let i = 0; i < 64; i++) { const a = i / 64 * TAU; add(Math.cos(a) * 1.5, Math.sin(a) * 1.5 * .55 + Math.cos(a) * .3, 1); if (i % 2) { const r = rnd(.1, .5), q = rnd(0, TAU); add(Math.cos(q) * r, Math.sin(q) * r, .8, '#ecfff8'); } }
     else if (kind === 'heart') for (let i = 0; i < 90; i++) { const a = i / 90 * TAU; add(16 * Math.sin(a) ** 3 / 11, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 11, 1.25); }
     else if (kind === 'star') for (let i = 0; i < 100; i++) { const s = i / 10, n = Math.floor(s), f = s - n, p = q => { const r = q % 2 ? .62 : 1.6, a = q * Math.PI / 5 - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; }, A = p(n), B = p(n + 1); add(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, 1.2); }
     else if (kind === 'palm') for (let i = 0; i < 11; i++) { const a = i / 11 * TAU + .2; for (let j = 0; j < 9; j++) { const r = 1.1 + j * .07; add(Math.cos(a) * r, Math.sin(a) * r - .25, 1.3); } }
     else { const n = kind === 'willow' ? 110 : 130; for (let i = 0; i < n; i++) { const u = rnd(-1, 1), a = rnd(0, TAU), r = Math.sqrt(1 - u * u) * (kind === 'willow' ? 1.25 : 1.75) * (i % 4 ? 1 : .55); add(Math.cos(a) * r, Math.sin(a) * r, kind === 'willow' ? 2 : 1.05, i % 4 ? null : '#ecfff8'); } }
+    if (this.fine < 1) ps = ps.filter((_, i) => i % 10 < this.fine * 10); this.count += ps.length;
     this.b.push({ ps, hue: kind === 'willow' ? '#ffcf6b' : hue, t: 0, drag: kind === 'willow' ? 1.5 : 2.1, grav: kind === 'willow' ? .34 : .2, label, x, y }); this.flash = Math.min(1, this.flash + .5 * k); this.fx = x; this.fy = y; this.fh = hue; if (!this.quiet) boom(.5 * k, x / this.W * 2 - 1);
   }
   // Sparks fly from one point into the digits, hold, then rain down.
@@ -43,6 +44,8 @@ export class Fireworks {
   }
   loop(ts) {
     const { g, W, H } = this, dt = Math.min(.04, (ts - this.last) / 1000); this.last = ts; this.raf = requestAnimationFrame(this.loop); if (document.hidden) return;
+    // A phone that cannot keep up gets fewer sparks and a softer picture instead of a stutter.
+    this.slow = this.slow * .95 + (dt > .021 ? .05 : 0); if (this.slow > .6 && this.fine > .5) { this.slow = 0; this.fine = this.fine > .8 ? .7 : .5; this.size(); }
     g.setTransform(this.d, 0, 0, this.d, 0, 0); g.clearRect(0, 0, W, H); this.flash *= Math.exp(-dt * 3.2);
     if (this.flash > .02) { const r = g.createRadialGradient(this.fx, this.fy, 0, this.fx, this.fy, Math.max(W, H) * .6); r.addColorStop(0, this.fh); r.addColorStop(1, 'transparent'); g.globalAlpha = this.flash * .22; g.fillStyle = r; g.fillRect(0, 0, W, H); }
     g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
@@ -57,7 +60,7 @@ export class Fireworks {
         let al = b.text ? Math.min(1, (p.life - b.t) / 1.4) : (1 - k) ** .8; if (!b.text && k > .5 && Math.random() < .4) al *= .25; const key = (p.h ?? b.hue) + Math.ceil(al * 6); if (!groups.has(key)) groups.set(key, [p.h ?? b.hue, Math.ceil(al * 6) / 6, []]); groups.get(key)[2].push(p);
       }
       if (!live) { this.b.splice(i, 1); continue; } this.count += live;
-      for (const [h, al, ps] of groups.values()) { g.beginPath(); for (const p of ps) { g.moveTo(p.px, p.py); g.lineTo(p.x + .01, p.y); } g.strokeStyle = h; g.globalAlpha = al * .2; g.lineWidth = b.text ? b.dot * 5.6 : 6; g.stroke(); g.globalAlpha = al; g.lineWidth = b.text ? b.dot * 3.1 : 2; g.stroke(); }
+      for (const [h, al, ps] of groups.values()) { g.beginPath(); for (const p of ps) { g.moveTo(p.px, p.py); g.lineTo(p.x + .01, p.y); } g.strokeStyle = h; if (this.fine === 1 || b.text) { g.globalAlpha = al * .2; g.lineWidth = b.text ? b.dot * 5.6 : 6; g.stroke(); } g.globalAlpha = al; g.lineWidth = b.text ? b.dot * 3.1 : 2; g.stroke(); }
       if (b.label && b.t < 2) { g.globalCompositeOperation = 'source-over'; g.globalAlpha = Math.min(1, 2 - b.t); g.font = '26px sans-serif'; g.textAlign = 'center'; g.fillText(b.label, b.x, b.y + 9); g.globalCompositeOperation = 'lighter'; }
     }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; if (this.tc) g.drawImage(this.tc, 0, 0, W, H);

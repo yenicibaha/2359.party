@@ -10,7 +10,7 @@ import { Room } from './lib/tombala.js';
 import { Cup, SQUAD, TEAM } from './lib/cup.js';
 import { makeQuestions, publicQ, points, QUESTION_MS } from './lib/questions.js';
 import { openStore } from './lib/store.js';
-import { Canvas, W, H, T, SIZES, PALETTE, MAX } from './lib/canvas.js';
+import { Canvas, LIM, FAR, T, LEVELS, Z, SIZES, PALETTE, MAX } from './lib/canvas.js';
 import { Arena } from './lib/arena.js';
 import { accept } from './lib/ws.js';
 
@@ -147,12 +147,12 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
     'GET sky': [0, () => ({ top: db.all('SELECT cc,n FROM sky ORDER BY n DESC') })],
     'GET draw': [0, (_, u) => ({ ...canvas.state(), me: u && canvas.me(u.id) })],
     'POST draw': [1, (b, u, x) => {
-      int(b.c, 0, PALETTE.length - 1); if (!SIZES.includes(b.w) || !Array.isArray(b.p) || b.p.length < 2 || b.p.length % 2 || b.p.length > MAX * 2) fail(400, 'range'); b.p.forEach((v, i) => int(v, 0, (i % 2 ? H : W) - 1));
+      int(b.c, 0, PALETTE.length - 1); if (!SIZES.includes(b.w) || !Array.isArray(b.p) || b.p.length < 2 || b.p.length % 2 || b.p.length > MAX * 2) fail(400, 'range'); b.p.forEach(v => int(v, 100 - LIM, LIM - 100));
       slow('dr' + u.id, 120, 10000); return canvas.draw(u, b.c, b.w, b.p, () => limit('drt' + x.ip, 40, 60000)) ?? fail(429, 'wait');
     }],
     // Moderation: who drew at a point, and wiping a rectangle. A ban removes everything that player drew.
-    'GET admin/artist': [0, (b, _, x) => { if (!isAdmin(x.req, x.ip)) fail(403, 'admin'); const a = canvas.who(int(Number(b.x), 0, W - 1), int(Number(b.y), 0, H - 1)); return a ? { ...a, nick: db.get('SELECT nick FROM users WHERE id=?', a.uid)?.nick } : {}; }],
-    'POST admin/wipe': [0, (b, _, x) => { if (!isAdmin(x.req, x.ip)) fail(403, 'admin'); canvas.wipe(int(b.x0, 0, W - 1), int(b.y0, 0, H - 1), int(b.x1, 0, W - 1), int(b.y1, 0, H - 1)); return {}; }],
+    'GET admin/artist': [0, (b, _, x) => { if (!isAdmin(x.req, x.ip)) fail(403, 'admin'); const a = canvas.who(int(Number(b.x), -LIM, LIM), int(Number(b.y), -LIM, LIM)); return a ? { ...a, nick: db.get('SELECT nick FROM users WHERE id=?', a.uid)?.nick } : {}; }],
+    'POST admin/wipe': [0, (b, _, x) => { if (!isAdmin(x.req, x.ip)) fail(403, 'admin'); canvas.wipe(...[b.x0, b.y0, b.x1, b.y1].map(v => int(v, -LIM, LIM))); return {}; }],
     'POST sky': [1, (b, u) => {
       if (![b.x, b.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1) || !['burst', 'ring', 'willow', 'heart', 'star', 'palm'].includes(b.k)) fail(400, 'input');
       if (!limit('sky' + u.id, 24, 10000)) fail(429, 'slow');
@@ -236,13 +236,15 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
       slow('l:' + u.id, 20, HOUR); let body;
       if (b.kind === 'gift') body = { from: u.nick, to: clean(b.to, 30), text: clean(b.text, 240) };
       else if (b.kind === 'knowme') {
-        if (!Array.isArray(b.answers) || b.answers.length !== 6) fail(400, 'answers');
-        body = { from: u.nick, answers: b.answers.map(a => int(a, 0, 3)) };
+        // Six ready questions, or up to ten written by the player. Their texts pass the same filter as chat.
+        let qs; if (b.qs != null) { if (!Array.isArray(b.qs) || !b.qs.length || b.qs.length > 10) fail(400, 'answers'); qs = b.qs.map(x => { if (!Array.isArray(x?.o) || x.o.length < 2 || x.o.length > 4) fail(400, 'answers'); return { q: clean(x.q, 120), o: x.o.map(o => clean(o, 60)) }; }); }
+        if (!Array.isArray(b.answers) || b.answers.length !== (qs?.length ?? 6)) fail(400, 'answers');
+        body = { from: u.nick, qs, answers: b.answers.map((a, i) => int(a, 0, qs ? qs[i].o.length - 1 : 3)) };
       } else fail(400, 'kind');
       const id = code(7, c => db.get('SELECT 1 FROM links WHERE id=?', c)); db.run('INSERT INTO links VALUES(?,?,?,?,?)', id, b.kind, u.id, JSON.stringify(body), now()); return { id };
     }],
     'GET link': [0, (b, u) => {
-      const l = db.get('SELECT * FROM links WHERE id=?', b.id ?? '') ?? fail(404, 'link'), body = JSON.parse(l.body); delete body.answers;
+      const l = db.get('SELECT * FROM links WHERE id=?', b.id ?? '') ?? fail(404, 'link'), body = JSON.parse(l.body); if (body.answers) body.n = body.answers.length; delete body.answers;
       return { kind: l.kind, mine: u?.id === l.uid, ...body, results: db.all('SELECT nick,score FROM results WHERE link=? ORDER BY score DESC LIMIT 50', l.id) };
     }],
     'POST link/answer': [1, (b, u) => {
@@ -332,9 +334,8 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
         if (!limit('api' + ip, 6000, 60000)) fail(429, 'slow');
         const u = userOf(req); if (u?.banned) fail(403, 'banned');
         if (p === '/api/stream') return stream(req, res, u, ip, (url.searchParams.get('ch') ?? '').split(','));
-        if (p === '/api/draw/image') { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': canvas.image.length }); return res.end(req.method === 'HEAD' ? undefined : canvas.image); }
-        const tile = /^\/api\/draw\/tile\/(\d{1,3})$/.exec(p)?.[1];
-        if (tile) { if (+tile >= W * H / T / T) fail(404, 'route'); const im = canvas.picture(+tile); res.writeHead(200, { 'Content-Type': im ? 'image/png' : 'text/plain', 'Cache-Control': 'no-store', 'X-V': im?.v ?? canvas.v, 'Content-Length': im?.png.length ?? 0 }); return res.end(req.method === 'HEAD' ? undefined : im?.png); }
+        const tile = /^\/api\/draw\/tile\/(\d)\/(-?\d{1,6})\/(-?\d{1,6})$/.exec(p)?.slice(1).map(Number);
+        if (tile) { const [l, x, y] = tile; if (l >= LEVELS || Math.max(Math.abs(x), Math.abs(y)) * Z ** l > FAR) fail(404, 'route'); const im = await canvas.picture(l, x, y); res.writeHead(200, { 'Content-Type': im ? 'image/png' : 'text/plain', 'Cache-Control': 'no-store', 'X-V': im?.v ?? canvas.v, 'Content-Length': im?.png.length ?? 0 }); return res.end(req.method === 'HEAD' ? undefined : im?.png); }
         const key = `${req.method} ${p.slice(5)}`; if (!Object.hasOwn(api, key)) fail(404, 'route');
         const [auth, fn] = api[key]; if (auth && !u) fail(401, 'join');
         if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) fail(415, 'json');

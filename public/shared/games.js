@@ -16,6 +16,20 @@ function block(p, [x, y, w, h], r = R) { const cx = clamp(p.x, x, x + w), cy = c
 // Teams start on different sides so nobody spawns inside a rival.
 const HOME = [[180, 180], [W - 180, H - 180], [W - 180, 180], [180, H - 180]];
 // Corners and grid places are drawn afresh for every match, so no team owns the good one.
+// The puck, shared with the browser so that you see it leave your ball at once. It moves in short steps, and whoever
+// presses it against a wall is held back: nothing slides through it.
+const PUCK = 21;
+export function puckStep(b, ps, dt) {
+  let last = null; const n = 3, h = dt / n;
+  for (let i = 0; i < n; i++) {
+    b.x += b.vx * h; b.y += b.vy * h; for (const p of ps) if (bump(p, b, R, PUCK, 1.5, 3, 1)) last = p;
+    const v = Math.hypot(b.vx, b.vy); if (v > 1150) { b.vx *= 1150 / v; b.vy *= 1150 / v; }
+    const goal = Math.abs(b.y - H / 2) < 155 && (b.x <= PUCK || b.x >= W - PUCK); if (!goal) walls(b, PUCK, .85);
+    for (const p of ps) if (bump(p, b, R, PUCK, 0, 1, 1e6)) walls(p);
+  }
+  const k = Math.exp(-.45 * dt); b.vx *= k; b.vy *= k; const cx = Math.min(b.x, W - b.x), cy = Math.min(b.y, H - b.y); if (cx < 90 && cy < 90) { b.vx += Math.sign(W / 2 - b.x) * 500 * dt; b.vy += Math.sign(H / 2 - b.y) * 500 * dt; } // never stuck in a corner
+  return last;
+}
 const seats = m => m.seat ??= m.teams.map((_, i) => [m.r(), i]).sort((a, b) => a[0] - b[0]).map(q => q[1]);
 const spots = m => m.ps.forEach(p => { const [x, y] = HOME[seats(m)[p.team]], a = p.slot * TAU / 4; Object.assign(p, { x: x + Math.cos(a) * 55, y: y + Math.sin(a) * 55, vx: 0, vy: 0, stun: 0 }); });
 const foes = (m, p) => m.ps.filter(q => q.team !== p.team && !(q.out > 0));
@@ -174,7 +188,7 @@ export const GAMES = {
   snow: { view: 'top', teams: 4, secs: 60, blocks: BLOCKS,
     init(m) { spots(m); m.shots = []; },
     step(m, dt) { for (const p of m.ps) { OWN.snow(m, p, dt); if (p.cd <= 0 && press(p)) { p.cd = .45; m.shots.push({ x: p.x + Math.cos(p.face) * 36, y: p.y + Math.sin(p.face) * 36, vx: Math.cos(p.face) * 880, vy: Math.sin(p.face) * 880, by: p, l: 1.1 }); } } pairs(m.ps, (a, b) => bump(a, b, R, R)); m.shots = m.shots.filter(s => { s.x += s.vx * dt; s.y += s.vy * dt; if ((s.l -= dt) < 0 || BLOCKS.some(b => s.x > b[0] && s.x < b[0] + b[2] && s.y > b[1] && s.y < b[1] + b[3])) return false; const q = m.ps.find(q => q.team !== s.by.team && !(q.safe > m.t) && dist(q, s) < R + 11); if (!q) return true; q.stun = .7; q.safe = m.t + 1.5; q.vx += s.vx * .6; q.vy += s.vy * .6; m.score[s.by.team]++; m.ev('hit', s.by.team, q.i); return false; }); },
-    bot(m, p) { const q = near(p, foes(m, p)); if (!q) return; const d = dist(p, q); if (d < 480 && m.r() < .3) { steer(p, q.x + q.vx * d / 900, q.y + q.vy * d / 900, .35, m.r); p.tap = 1; } else if (m.r() < .25) steer(p, d > 420 ? q.x : W / 2, d > 420 ? q.y : m.r() * H, 2.2, m.r); }, objs: m => m.shots.map(s => [s.x, s.y, 0]) },
+    bot(m, p) { const q = near(p, foes(m, p)); if (!q) return; const d = dist(p, q); if (d < 480 && m.r() < .3) { steer(p, q.x + q.vx * d / 900, q.y + q.vy * d / 900, .35, m.r); p.tap = 1; } else if (m.r() < .25) steer(p, d > 420 ? q.x : W / 2, d > 420 ? q.y : m.r() * H, 2.2, m.r); }, objs: m => m.shots.map(s => [s.x, s.y, 0, s.vx, s.vy]) },
   gifts: { view: 'top', teams: 4, secs: 60,
     init(m) { spots(m); m.gifts = []; m.homes = seats(m).map(i => HOME[i]); },
     step(m, dt) {
@@ -198,8 +212,12 @@ export const GAMES = {
     bot(m, p) { const q = near(p, foes(m, p)); if (dist(p, m.z) < 110) { if (q && dist(p, q) < 130) { steer(p, q.x, q.y, .4, m.r); if (m.r() < .15) p.tap = 1; } else p.in = { x: 0, y: 0 }; } else steer(p, m.z.x, m.z.y, .9, m.r); }, objs: m => [[m.z.x, m.z.y, m.own + 1]] },
   hockey: { view: 'top', teams: 2, secs: 75, ice: 1,
     init(m) { m.puck = {}; this.face(m); }, face(m) { m.puck = { x: W / 2, y: H / 2, vx: 0, vy: (m.r() - .5) * 200 }; m.hold = .8; m.ps.forEach(p => Object.assign(p, { x: p.team ? W - 420 : 420, y: H / 2 + (p.slot - (m.size - 1) / 2) * 150, vx: 0, vy: 0 })); },
-    step(m, dt) { if ((m.hold -= dt) > 0) return; const b = m.puck; for (const p of m.ps) { OWN.hockey(m, p, dt); if (bump(p, b, R, 21, 1.5, 3, 1)) m.last = p; } pairs(m.ps, (a, c) => bump(a, c, R, R, .8)); const k = Math.exp(-.45 * dt), v = Math.hypot(b.vx, b.vy); b.vx *= k; b.vy *= k; if (v > 1150) { b.vx *= 1150 / v; b.vy *= 1150 / v; } b.x += b.vx * dt; b.y += b.vy * dt; const goal = Math.abs(b.y - H / 2) < 155; if (goal && (b.x < 8 || b.x > W - 8)) { const t = b.x < 8 ? 1 : 0; m.score[t]++; m.ev('goal', t, m.last?.i ?? 0); return this.face(m); } if (!goal || (b.x > 21 && b.x < W - 21)) walls(b, 21, .85); },
-    bot(m, p) { const b = m.puck, s = p.team ? -1 : 1, own = p.team ? W : 0; if (p.slot === 0 && m.size > 1 && Math.abs(b.x - own) > 520) return steer(p, own + s * 170, H / 2 + (b.y - H / 2) * .5, .1); const behind = (b.x - p.x) * s > 12; if (behind) { steer(p, b.x + b.vx * .12, b.y + b.vy * .12 + (p.slot - 1) * 14, .25, m.r); if (dist(p, b) < 110 && m.r() < .12) p.tap = 1; } else steer(p, b.x - s * 110, b.y + (p.y < b.y ? -75 : 75)); }, extra: m => +(m.hold > 0), objs: m => [[m.puck.x, m.puck.y, 0]] },
+    step(m, dt) {
+      if ((m.hold -= dt) > 0) return; const b = m.puck; for (const p of m.ps) OWN.hockey(m, p, dt); pairs(m.ps, (a, c) => bump(a, c, R, R, .8));
+      const hit = puckStep(b, m.ps, dt); if (hit) m.last = hit;
+      if (Math.abs(b.y - H / 2) < 155 && (b.x < 8 || b.x > W - 8)) { const t = b.x < 8 ? 1 : 0; m.score[t]++; m.ev('goal', t, m.last?.i ?? 0); this.face(m); }
+    },
+    bot(m, p) { const b = m.puck, s = p.team ? -1 : 1, own = p.team ? W : 0; if (p.slot === 0 && m.size > 1 && Math.abs(b.x - own) > 520) return steer(p, own + s * 170, H / 2 + (b.y - H / 2) * .5, .1); const behind = (b.x - p.x) * s > 12; if (behind) { steer(p, b.x + b.vx * .12, b.y + b.vy * .12 + (p.slot - 1) * 14, .25, m.r); if (dist(p, b) < 110 && m.r() < .12) p.tap = 1; } else steer(p, b.x - s * 110, b.y + (p.y < b.y ? -75 : 75)); }, extra: m => +(m.hold > 0), objs: m => [[m.puck.x, m.puck.y, 0, m.puck.vx, m.puck.vy]] },
   fuse: { view: 'top', teams: 4, secs: 60, blocks: BLOCKS,
     init(m) { spots(m); this.arm(m); }, arm(m) { m.hot = m.ps[Math.floor(m.r() * m.ps.length)]; m.fuse = m.full = 7 + m.r() * 4; m.hot.got = m.t; },
     step(m, dt) { for (const p of m.ps) { p.load = p === m.hot ? 1 : 0; OWN.fuse(m, p, dt); } let to; pairs(m.ps, (a, b) => { if (bump(a, b, R, R, .9) && a.team !== b.team && !to) to = a === m.hot ? b : b === m.hot ? a : null; }); if (to && m.t - m.hot.got > .55) { m.hot = to; to.got = m.t; m.ev('pass', to.team, to.i); } if ((m.fuse -= dt) <= 0) { const h = m.hot; m.ev('boom', h.team, h.i); m.teams.forEach((_, k) => { if (k !== h.team) m.score[k]++; }); h.stun = 1.2; for (const p of m.ps) if (p !== h) { const d = dist(p, h); if (d < 260) { p.vx += (p.x - h.x) / d * 700; p.vy += (p.y - h.y) / d * 700; } } this.arm(m); } },
@@ -277,12 +295,17 @@ export class Match {
 }
 
 export const KEYS = ['x', 'y', 'vx', 'vy', 'h', 'vh', 'face', 'stun', 'cd', 'ground', 'rope', 'want', 'sp', 'boost', 'load'];
+// Games where touching others matters: their balls are carried forward too, with this bounce.
+export const TOUCH = { hockey: .8, sumo: 1.25, zone: 1.1, fuse: .9, gifts: .8, paint: .8, snow: .5, dodge: .5, sled: .5 };
 // Client side: replay the inputs the server has not seen yet on top of its last known state.
-export function predict(m, state, inputs, t0, mates) {
-  const p = { dashT: 0, tap: 0, in: { x: 0, y: 0 } }; KEYS.forEach((k, i) => { p[k] = state[i]; }); let t = t0;
-  for (const i of inputs) {
+// `mates` are chained neighbours; `near` are other balls and `puck` the puck, both moved along in place. `part` is the last fraction of a step.
+export function predict(m, state, inputs, t0, mates, near, puck, part = 0) {
+  const p = { dashT: 0, tap: 0, in: { x: 0, y: 0 } }; KEYS.forEach((k, i) => { p[k] = state[i]; }); let t = t0; const rest = TOUCH[m.game];
+  let k = 0; for (const i of inputs) {
     m.t = t; p.in = i; if (i.a) p.tap = 1; if (m.plat) { m.S0 = solids(m, t - DT); m.S = solids(m, t); } if (m.box) { m.B0 = boxes(m, t - DT); m.B = boxes(m, t); }
     OWN[m.game](m, p, DT);
+    if (near) for (const q of near) { if (k < 12) { q.x += q.vx * DT; q.y += q.vy * DT; } if (m.game !== 'sumo') walls(q, R, 0, m.game === 'sled' ? 2400 : W, m.game === 'sled' ? 1500 : H); bump(p, q, R, R, rest); }
+    if (puck) puckStep(puck, [p, ...near], DT); k++;
     for (const q of mates ?? []) {
       q.x += (q.vx ?? 0) * DT; q.y += (q.vy ?? 0) * DT; q.h = (q.h ?? 0) + (q.vh ?? 0) * DT; const dx = q.x - p.x, dy = q.y - p.y, dh = q.h - p.h, d = Math.hypot(dx, dy, dh), o = d - LINK; if (o <= 0) continue;
       const w = p.ground > 0 ? .3 : .6, n = [dx / d, dy / d, dh / d], v = ((q.vx ?? 0) - p.vx) * n[0] + ((q.vy ?? 0) - p.vy) * n[1] + ((q.vh ?? 0) - p.vh) * n[2]; p.x += n[0] * o * w; p.y += n[1] * o * w; p.h += n[2] * o * w; if (v > 0) { p.vx += n[0] * v * w; p.vy += n[1] * v * w; p.vh += n[2] * v * w; } p.rope = .25;
@@ -290,5 +313,6 @@ export function predict(m, state, inputs, t0, mates) {
     if (mates && m.S) for (const q of m.S) block(p, q); if (mates && m.B) for (const q of m.B) if (Math.abs(q[0] - p.x) < q[3] / 2 + 60) box3(p, q);
     t += DT;
   }
+  if (part) for (const q of [p, ...(near ?? []), ...(puck ? [puck] : [])]) { q.x += q.vx * part * DT; q.y += q.vy * part * DT; if (q === p) q.h += p.ground > 0 ? 0 : p.vh * part * DT; }
   return p;
 }

@@ -18,7 +18,7 @@ A New Year's Eve party that runs in the browser. Play for your country or team u
 | **Country Arena** | 15 live multiplayer mini-games, for your country, with a crew of friends or one side against another, with team and match chat: Chained Balls, Chained Bridge, Snow Slope, Cracking Ice, sleds, sumo, hockey, snowballs and more |
 | **Tombala Night** | Live tables of up to 60 players, a TV view, and messages that open when someone wins a row |
 | **Shared sky** | One fireworks sky for everyone on the site, with a live count per country |
-| **Draw War** | One shared drawing for the whole site, with a normal pen, four sizes and an eraser. Each player draws freely for 4 seconds a minute; the paper is 11,000 × 7,000 px with a mini-map, and countries are ranked by the area they hold |
+| **Draw War** | One shared drawing for the whole site, with a normal pen, eight ready shapes, four sizes and an eraser. Each player draws freely for 4 seconds a minute; the paper has no edges and is saved, and countries are ranked by the area they hold |
 | **Live globe** | Real day and night, with a countdown for your own time zone |
 | **Country Cup** | Quiz qualifiers pick five starters and five substitutes per country, then live matches |
 | **Around the world** | Country rooms, traditions, and notes that stay sealed until midnight arrives there |

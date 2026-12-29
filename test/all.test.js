@@ -77,6 +77,9 @@ test('HTTP API end to end', async t => {
   assert.equal((await a('join', { nick: 'Ayşe', cc: 'US', age: true })).error, 'locked');
   assert.equal((await a('cup/checkin', {})).s, 200); assert.equal((await b('cup/checkin', {})).s, 403);
   const k = await a('link', { kind: 'knowme', answers: [0, 1, 2, 3, 0, 1] }); assert.equal((await b('link?id=' + k.id)).answers, undefined); assert.equal((await b('link/answer', { id: k.id, answers: [0, 1, 2, 3, 0, 0] })).score, 5);
+  // A quiz with your own questions.
+  const qs = [{ q: 'En sevdiğim renk?', o: ['mavi', 'sarı'] }, { q: 'Kedim?', o: ['Pamuk', 'Duman', 'Yok'] }], o = await a('link', { kind: 'knowme', qs, answers: [1, 2] }), seen = await b('link?id=' + o.id); assert.deepEqual(seen.qs, qs); assert.equal(seen.n, 2); assert.equal(seen.answers, undefined); assert.equal((await b('link/answer', { id: o.id, answers: [1, 0] })).score, 1);
+  for (const bad of [{ qs: [], answers: [] }, { qs, answers: [1] }, { qs, answers: [2, 0] }, { qs: [{ q: 'a b', o: ['x'] }], answers: [0] }, { qs: [null], answers: [0] }, { qs: [{ q: 'www.x.com', o: ['a', 'b'] }], answers: [0] }, { qs: Array(11).fill(qs[0]), answers: Array(11).fill(0) }]) assert.ok((await a('link', { kind: 'knowme', ...bad })).error, JSON.stringify(bad).slice(0, 60));
   const post = await a('posts', { kind: 'tradition', text: 'We smash a pomegranate' }); await b('like', { id: post.id }); assert.equal((await b('posts?sort=top')).posts[0].likes, 1);
   assert.equal((await a('admin/hide', { kind: 'post', id: post.id })).s, 403); assert.equal((await a('admin/hide', { kind: 'post', id: post.id }, { 'x-admin-token': 'x' })).s, 200);
   await a('link', { kind: 'gift', to: '<img src=x>', text: 'hi there' }).then(async l => { const h = await (await fetch(`${base}/gift/${l.id}`)).text(); assert.ok(!h.includes('<img src=x>')); });
