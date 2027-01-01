@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID, randomInt, createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { ZONES, now, world, isCountry, midnight, hasEntered, targetYear } from './lib/geo.js';
+import { ZONES, now, world, isCountry, midnight, hasEntered, targetYear, season } from './lib/geo.js';
 import { clean, nickname, limit, Rejected } from './lib/moderation.js';
 import { Room } from './lib/tombala.js';
 import { Cup, SQUAD, TEAM } from './lib/cup.js';
@@ -300,15 +300,16 @@ export function createApp({ dbPath = path.join(ROOT, 'var/midnighthop.db'), inte
   // Link previews in WhatsApp and similar apps need the title in the HTML itself.
   function page(req, res, p) {
     let title = `23.59 PARTY | New Year Cup ${targetYear()}`, desc = 'New Year Cup: the countries are competing! Count down with the whole world, play tombala and win for your country.';
+    const on = season(); if (!on) { title = '23.59 PARTY | Play for your country, live'; desc = '15 live mini-games between countries, tombala and Draw War. Team up with friends, free in the browser, no install.'; }
     const [, k, id] = p.split('/');
     if (['t', 'tv'].includes(k)) { const r = rooms.get(id); if (r) { title = `${r.hostName} saved you a tombala card 🎱`; desc = `Table ${r.code} at 23.59 PARTY. Free, no install.`; } }
     if (k === 'sky') { title = 'One sky for the whole world 🎆'; desc = 'Launch a firework. Everyone on Earth sees it, live.'; }
     if (k === 'draw') { title = '🎨 Draw War: draw for your country'; desc = 'One drawing for the whole world. You get the pen for 4 seconds every minute.'; }
     if (k === 'arena') { title = id === 'chain' ? '⛓️ Your country is chained together. Can you make it?' : '🌍 Country balls, 15 mini-games, one winner'; desc = 'Play for your country or team up with friends. Free, in the browser, no install.'; const r = id === 'r' && arena.rooms.get(p.split('/')[3]), h = r?.priv && r.members.get(r.host)?.user.nick; if (h) title = r.mode === 'crew' ? `⛓️ ${h} wants you on the team` : `⚔️ ${h} challenges you`; }
-    if (k === 'games') { title = 'New Year party games in the browser | 23.59 PARTY'; desc = 'Tombala, Draw War, 12 Grapes, Stop at Midnight and more. Free, on phone and desktop, no sign-up.'; }
-    if (k === 'world') { title = 'Midnight around the world, live | 23.59 PARTY'; desc = 'See where the New Year has already started, with a countdown for every country and its traditions.'; }
+    if (k === 'games') { title = `${on ? 'New Year party' : 'Party'} games in the browser | 23.59 PARTY`; desc = 'Tombala, Draw War, 12 Grapes, Stop at Midnight and more. Free, on phone and desktop, no sign-up.'; }
+    if (k === 'world') { title = 'Midnight around the world, live | 23.59 PARTY'; desc = on ? 'See where the New Year has already started, with a countdown for every country and its traditions.' : 'Where is it 23.59 right now? A live countdown to the end of the day for every country, and New Year traditions of the world.'; }
     if (k === 'tombala') { title = 'Tombala Night: play online with friends | 23.59 PARTY'; desc = 'Live tombala tables for up to 60 players, with a TV view and secret messages. Free, no install.'; }
-    if (k === 'cup') { title = 'Country Cup: the New Year quiz between countries | 23.59 PARTY'; desc = 'Play the qualifier, make the squad and meet another country live.'; }
+    if (k === 'cup') { title = `Country Cup: the ${on ? 'New Year' : 'live'} quiz between countries | 23.59 PARTY`; desc = 'Play the qualifier, make the squad and meet another country live.'; }
     if (k === 'privacy') { title = 'Privacy and rules | 23.59 PARTY'; desc = 'What 23.59 PARTY stores, for how long, and the rules of the site.'; }
     if (['gift', 'knowme'].includes(k) && id) {
       const l = db.get('SELECT body FROM links WHERE id=? AND kind=?', id, k), b = l && JSON.parse(l.body);

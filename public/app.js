@@ -1,4 +1,4 @@
-import { t, tr, lang, LANGS, LOC, voice, setLang, PRIVACY } from './i18n.js';
+import { t, tr, lang, LANGS, LOC, voice, setLang, PRIVACY, setOff } from './i18n.js';
 import { $, html, put, S, now, cname, flag, at, entered, api, oops, toast, dialog, profile, needMe, share, span, source, ad, fillAds, chatBox, mountChat } from './core.js';
 import * as solo from './solo.js';
 import { adBreak, adStop } from './adbreak.js';
@@ -12,9 +12,17 @@ import { mountPreviews } from './preview.js';
 
 const SOLO = ['grapes', 'stop', 'merge', 'wheel', 'knowme', 'fortune'];
 const ICON = { grapes: '🍇', stop: '⏱️', merge: '🎁', wheel: '🎡', knowme: '💬', fortune: '🔮', tombala: '🎱', cup: '🏆' };
-const PARTY = ['tombala', 'draw', 'sky', 'cup', 'wheel', 'merge', 'grapes', 'stop', 'knowme', 'fortune'];
+const EVE = ['tombala', 'draw', 'sky', 'cup', 'wheel', 'merge', 'grapes', 'stop', 'knowme', 'fortune'];
 const path = k => (k === 'tombala' || k === 'cup' || k === 'sky' || k === 'draw' ? '/' + k : '/play/' + k);
+const OFF = ['draw', 'tombala', 'wheel', 'knowme', 'merge', 'cup', 'stop', 'fortune', 'sky', 'grapes'], party = () => (S.world.season ? EVE : OFF);
 const Y = () => S.world.year;
+// Outside the season the clocks count to the end of the day, so a country that passes midnight starts over. The server then confirms the new times (clock changes).
+let asking;
+const roll = () => {
+  if (S.world.season) return; let hit = false; for (const c of S.world.countries) while (c.at <= now()) { c.at += 864e5; hit = true; }
+  if (hit) asking ??= setTimeout(async () => { asking = null; try { const w = await api('world'); if (w.season) return; const m = new Map(w.countries.map(c => [c.cc, c.at])); for (const c of S.world.countries) if (m.get(c.cc) > now()) c.at = m.get(c.cc); } catch {} }, 2000 + Math.random() * 20000);
+};
+const LAST = 60000; // the minute this site is named after
 const fmt = (ms, o) => new Intl.DateTimeFormat(LOC(), o).format(ms);
 const sorted = () => [...S.world.countries].sort((a, b) => a.at - b.at || cname(a.cc).localeCompare(cname(b.cc)));
 
@@ -57,7 +65,7 @@ const small = () => matchMedia('(max-width:760px)').matches;
 function chrome(a) {
   const on = k => k === a || (k === 'arena' && a === 'cup') || (k === 'games' && ['play', 'draw', 'tombala', 't', 'gift', 'knowme'].includes(a));
   put($('#nav'), html`${[['', 'home'], ['arena', 'arenaNav'], ['games', 'games'], ['world', 'world'], ['chat', 'chat'], ['sky', 'skyNav']].map(([p, k]) => html`<a href="/${p}" class="n-${p || 'home'}" ${on(p) ? 'aria-current=page' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[p]}"/></svg>${p === 'arena' ? BALL : ''}<span>${t(k)}</span></a>`)}`);
-  $('#find').placeholder = t('findG'); $('#find').setAttribute('aria-label', t('findG')); $('#left').hidden = a === ''; $('#seek').setAttribute('aria-label', t('findG')); document.body.dataset.v = a || 'home'; document.body.classList.remove('seeking');
+  $('#find').placeholder = t('findG'); $('#find').setAttribute('aria-label', t('findG')); $('#left').hidden = a === '' || !S.world.season; $('#seek').setAttribute('aria-label', t('findG')); document.body.dataset.v = a || 'home'; document.body.classList.remove('seeking');
   $('#lang').textContent = lang.toUpperCase(); $('#lang').setAttribute('aria-label', t('langT') + ': ' + LANGS[lang]);
   put($('#who'), S.me ? html`${flag(S.me.cc)} <span>${S.me.nick}</span>` : t('signin')); $('#who').className = S.me ? 'alt' : '';
   put($('#foot'), html`<b>2359.party</b><span>${t('fun')}</span><a href="/privacy">${t('privacy')}</a><button data-act="adPref">${t('adPref')}</button><button data-act="lang" class="flang">🌐 ${LANGS[lang]}</button>`);
@@ -85,7 +93,7 @@ $('#who').onclick = async () => { if (await profile()) render(); };
   const q = $('#find'), box = $('#found'); let hits = [], sel = 0; const low = x => x.toLocaleLowerCase(LOC()), close = () => { box.hidden = true; q.setAttribute('aria-expanded', 'false'); };
   const draw = () => {
     const v = low(q.value.trim()); if (!v) return close();
-    const g = [...ARENA.map(k => [k, t('a_' + k), '/arena/' + k]), ...PARTY.map(k => [k, t('g_' + k, { y: Y() }), path(k)])].filter(x => low(x[1]).includes(v)), c = sorted().filter(c => low(cname(c.cc)).includes(v)).map(c => [null, cname(c.cc), '/world/' + c.cc, c.cc]);
+    const g = [...ARENA.map(k => [k, t('a_' + k), '/arena/' + k]), ...party().map(k => [k, t('g_' + k, { y: Y() }), path(k)])].filter(x => low(x[1]).includes(v)), c = sorted().filter(c => low(cname(c.cc)).includes(v)).map(c => [null, cname(c.cc), '/world/' + c.cc, c.cc]);
     hits = [...g, ...c].slice(0, 7); sel = Math.min(sel, Math.max(0, hits.length - 1)); box.hidden = false; q.setAttribute('aria-expanded', 'true');
     put(box, hits.length ? html`${hits.map(([k, n, h, cc], i) => html`<a href="${h}" role="option" aria-selected="${i === sel}">${k ? cover(k) : html`<span class="flag">${flag(cc)}</span>`}<b>${n}</b></a>`)}` : html`<p class="dim">${t('nofind')}</p>`);
   };
@@ -95,10 +103,10 @@ $('#who').onclick = async () => { if (await profile()) render(); };
 
 // --- shared pieces ---
 const PTAG = { tombala: 'tagLive', draw: 'tagWorld', sky: 'tagParty', cup: 'tagCup' };
-const partyCards = () => PARTY.map(k => card(k, path(k), t('g_' + k, { y: Y() }), t('d_' + k), mtag(PTAG[k] ?? 'tagSolo'), ['tombala', 'draw', 'sky'].includes(k)));
+const partyCards = () => party().map(k => card(k, path(k), t('g_' + k, { y: Y() }), t('d_' + k), mtag(PTAG[k] ?? 'tagSolo'), ['tombala', 'draw', 'sky'].includes(k)));
 // Local midnight comes from the device clock's own time zone, so travellers see the right countdown.
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const localMidnight = () => new Date(Y(), 0, 1).getTime();
+const localMidnight = () => { if (S.world.season) return new Date(Y(), 0, 1).getTime(); const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
 function hopLine() {
   const stops = []; for (const c of sorted()) { const s = stops.at(-1); if (s?.at === c.at) { s.all.push(c); } else stops.push({ at: c.at, all: [c] }); }
   for (const s of stops) s.c = s.all.find(c => c.cc === S.me?.cc) ?? s.all.find(c => c.items) ?? s.all[0];
@@ -125,29 +133,29 @@ const barTimer = root => every(100, () => { const b = $('.bar i', root); if (b) 
 // --- views ---
 const VIEWS = {
   async ''() {
-    const [greet, D] = await Promise.all([S.me ? api('greetings') : null, api('arena').catch(() => null)]), mine = S.me?.cc, lm = localMidnight(), home = mine ?? S.here ?? 'TR';
+    const [greet, D] = await Promise.all([S.me ? api('greetings') : null, api('arena').catch(() => null)]), mine = S.me?.cc, lm = localMidnight(), home = mine ?? S.here ?? 'TR', eve = S.world.season;
     const first = sorted(), next = first.find(c => c.at > now()), n = first.filter(c => c.at <= now()).length; let G, picked;
     const was = now() >= lm, where = mine && mine === S.here ? cname(mine) : deviceZone.split('/').pop().replace(/_/g, ' ');
-    const hud = T => { const el = $('[data-gh]'); if (!el) return; const b = $('[data-act=tour]'); if (T == null) { el.hidden = true; b.textContent = t('tour'); return; } const inn = first.filter(c => c.at <= T), l = inn.at(-1); el.hidden = false; b.textContent = t('tourStop'); put(el, html`<span class="tag">${t('tourSim')}</span> <b class="num">${fmt(T, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><span>${t('tourN', { n: inn.length, y: Y() })}</span>${l ? html`<span>${flag(l.cc)} ${cname(l.cc)}</span>` : ''}`); };
+    const hud = T => { const el = $('[data-gh]'); if (!el) return; const b = $('[data-act=tour]'); if (!b) return; if (T == null) { el.hidden = true; b.textContent = t('tour'); return; } const inn = first.filter(c => c.at <= T), l = inn.at(-1); el.hidden = false; b.textContent = t('tourStop'); put(el, html`<span class="tag">${t('tourSim')}</span> <b class="num">${fmt(T, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><span>${t('tourN', { n: inn.length, y: Y() })}</span>${l ? html`<span>${flag(l.cc)} ${cname(l.cc)}</span>` : ''}`); };
     return {
       ch: ['sky'], on: e => { if (e.ch !== 'sky') return; if (e.type === 'arc') G?.arc(e.a, e.b); else if (e.type === 'fw') G?.burst(e.cc); },
-      html: html`<div class="lead"><section class="hero"><div class="globe" role="img" aria-label="${t('globeA')}"></div><div class="heroin"><p class="slogan"><b>New Year Cup</b> ${t('slogan')}</p><h1 data-h></h1><div class="dotclock" role="timer"></div><div data-arr></div>
+      html: html`<div class="lead"><section class="hero"><div class="globe" role="img" aria-label="${t('globeA')}"></div><div class="heroin"><p class="slogan"><b>New Year Cup</b> ${t('slogan')}</p><h1 data-h></h1>${eve ? html`<div class="dotclock" role="timer"></div><div data-arr></div>` : html`<p class="offp">${t('offP')}</p>`}
         <div class="row"><a class="btn" href="/arena/random/match">${t('quickPlay')}</a><a class="btn alt" href="/arena/random">${t('countryPlay')}</a><a class="btn alt" href="/arena/chain/private">${t('friendsPlay')}</a></div></div>
-        <div class="herofoot"><button class="link" data-act="tour">${t('tour')}</button><span class="ghud" data-gh hidden></span><span class="ghud" data-gp hidden></span></div></section>
-        <a class="tile xl" href="/tombala" data-prev="tombala">${cover('tombala', 1)}${mtag('tagLive')}<span class="nm">${t('g_tombala')}<span class="sub">${t('d_tombala')}</span></span></a><a class="tile xl" href="/draw" data-prev="draw">${cover('draw', 1)}${mtag('tagWorld')}<span class="nm">${t('g_draw')}<span class="sub">${t('d_draw')}</span></span></a><a class="tile xl" href="/sky" data-prev="sky">${cover('sky', 1)}${mtag('tagParty')}<span class="nm">${t('g_sky')}<span class="sub">${t('d_sky')}</span></span></a></div>
+        <div class="herofoot">${eve ? html`<button class="link" data-act="tour">${t('tour')}</button>` : html`<a class="link" href="/world">${t('toNext')}: <span class="num" data-next></span></a>`}<span class="ghud" data-gh hidden></span><span class="ghud" data-gp hidden></span></div></section>
+        ${eve ? '' : html`<a class="tile xl" href="/arena/chain" data-prev="chain">${cover('chain', 1)}${mtag('tagRace')}<span class="nm">${t('a_chain')}<span class="sub">${t('ad_chain')}</span></span></a>`}<a class="tile xl" href="/tombala" data-prev="tombala">${cover('tombala', 1)}${mtag('tagLive')}<span class="nm">${t('g_tombala')}<span class="sub">${t('d_tombala')}</span></span></a><a class="tile xl" href="/draw" data-prev="draw">${cover('draw', 1)}${mtag('tagWorld')}<span class="nm">${t('g_draw')}<span class="sub">${t('d_draw')}</span></span></a>${eve ? html`<a class="tile xl" href="/sky" data-prev="sky">${cover('sky', 1)}${mtag('tagParty')}<span class="nm">${t('g_sky')}<span class="sub">${t('d_sky')}</span></span></a>` : ''}</div>
         <section class="posters" aria-label="${t('picks')}"><h2>${t('picks')}</h2><div class="reel">${[['chain', '/arena/chain', 'a_chain', 'ad_chain'], ['draw', '/draw', 'g_draw', 'd_draw'], ['tombala', '/tombala', 'g_tombala', 'd_tombala'], ['bridge', '/arena/bridge', 'a_bridge', 'ad_bridge'], ['sky', '/sky', 'g_sky', 'd_sky'], ['melt', '/arena/melt', 'a_melt', 'ad_melt']].map(([k, h, n, d]) => html`<a class="poster" href="${h}" data-prev="${k}">${poster(k)}<span class="ptx"><b>${t(n)}</b><span>${t(d)}</span><i class="btn">${t('playS')}</i></span></a>`)}</div></section>
         <section class="gap stack"><div class="row between"><h2>${t('arena')}</h2><a class="more" href="/arena">${t('allG')}</a></div>${mosaic(D)}</section>
         <div class="gap">${shelf(t('catParty'), partyCards())}</div>
-        <section class="gap"><h2>${t('hopTitle')}</h2><p class="dim">${!next ? t('hopDone', { y: Y() }) : n ? t('hopNow', { n, y: Y(), c: cname(next.cc) }) : t('hopNote', { c: cname(first[0].cc) })}</p>${hopLine()}</section>
+        ${eve ? html`<section class="gap"><h2>${t('hopTitle')}</h2><p class="dim">${!next ? t('hopDone', { y: Y() }) : n ? t('hopNow', { n, y: Y(), c: cname(next.cc) }) : t('hopNote', { c: cname(first[0].cc) })}</p>${hopLine()}</section>` : ''}
         ${greet ? html`<section class="gap stack"><h2>${t('inbox', { c: cname(mine) })}</h2>${greetList(greet)}</section>` : ''}${ad('home')}`,
       act: { hop: b => go('/world/' + b.dataset.cc), rep, tour: () => { if (!G) return; if (G.touring) G.stopTour(); else { $('[data-gp]').hidden = true; G.tour(); } } },
       mount: root => {
-        const hop = $('.hop', root); hop.scrollLeft = Math.max(0, +$('.ball', hop).getAttribute('cx') - hop.clientWidth / 3);
+        const hop = $('.hop', root); if (hop) hop.scrollLeft = Math.max(0, +$('.ball', hop).getAttribute('cx') - hop.clientWidth / 3);
         const chip = () => { const el = $('[data-gp]', root), c = picked && first.find(x => x.cc === picked); if (!c || !el) return; el.hidden = false; const h = html`<span class="flag">${flag(c.cc)}</span><b>${cname(c.cc)}</b><span class="num">${c.at <= now() ? t('inYear', { y: Y() }) : span(c.at - now())}</span><a href="/world/${c.cc}">${t('visit')}</a>`; if (!el.matches(':hover,:focus-within')) put(el, h); };
         G = mountGlobe($('.globe', root), { clock: now, year: Y(), home, onHud: hud, onPick: cc => { picked = cc; $('[data-gp]', root).dataset.c = cc; put($('[data-gp]', root), ''); chip(); } });
-        const clock = $('.dotclock', root), set = was ? null : dotClock(clock, ['days', 'hours', 'mins', 'secs'].map(k => t(k))); $('[data-h]', root).textContent = t(was ? 'arrived' : 'until', { y: Y(), c: where }); if (was) put($('[data-arr]', root), html`<p>${t('arrived2')} <a href="/world">${t('world')}</a></p>`);
+        const clock = $('.dotclock', root), set = was || !eve ? null : dotClock(clock, ['days', 'hours', 'mins', 'secs'].map(k => t(k))); $('[data-h]', root).textContent = eve ? t(was ? 'arrived' : 'until', { y: Y(), c: where }) : t('offH'); if (was) put($('[data-arr]', root), html`<p>${t('arrived2')} <a href="/world">${t('world')}</a></p>`);
         let first1 = true;
-        const off = every(1000, () => { chip(); if (was) return; const d = lm - now(), s = Math.max(0, Math.ceil(d / 1000)); if (d < 14000 && d > 0) return go('/sky'); if (d <= 0) return render(); const v = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60]; if (!v[0]) v[0] = null; set(v); if (first1 || !v[3]) clock.setAttribute('aria-label', span(s * 1000)); first1 = false; });
+        const off = every(1000, () => { chip(); if (!eve) { $('[data-next]', root).textContent = span(localMidnight() - now()); return; } if (was) return; const d = lm - now(), s = Math.max(0, Math.ceil(d / 1000)); if (d < 14000 && d > 0) return go('/sky'); if (d <= 0) return render(); const v = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60]; if (!v[0]) v[0] = null; set(v); if (first1 || !v[3]) clock.setAttribute('aria-label', span(s * 1000)); first1 = false; });
         return () => { off(); G?.off(); };
       },
     };
@@ -167,13 +175,28 @@ const VIEWS = {
     if (cc) return country(cc);
     let P;
     return {
-      html: html`<div class="two"><section class="stack"><h1>${t('world')}</h1><p class="dim">${t('order')}</p><input type="search" data-q placeholder="${t('search')}" aria-label="${t('search')}"><ul class="list" data-l></ul></section>
+      html: html`<div class="two"><section class="stack"><h1>${t('world')}</h1><div class="mine2" data-top></div>${S.world.season ? '' : html`<p class="m59" data-m59></p>`}<p class="dim">${t('order', { y: Y() })}</p><input type="search" data-q placeholder="${t('search')}" aria-label="${t('search')}"><ul class="list" data-l></ul></section>
         <section class="stack"><h2>${t('exchange')}</h2>${postForm()}<div class="tabs"><button class="alt" data-act="sort" data-s="new">${t('newest')}</button><button class="alt" data-act="sort" data-s="top">${t('top')}</button></div><div data-posts></div></section></div>${ad('world')}`,
-      act: { rep, like: b => P.like(b), sort: b => P.sort(b) },
+      act: { rep, like: b => P.like(b), sort: b => P.sort(b), pick: async () => { if (await profile()) render(); } },
       mount: root => {
         P = posts(root, { sort: 'new' }); P.load();
-        const q = $('[data-q]', root), draw = () => { const f = q.value.toLocaleLowerCase(LOC()); put($('[data-l]', root), html`${sorted().filter(c => cname(c.cc).toLocaleLowerCase(LOC()).includes(f)).map(c => html`<li><span class="flag">${flag(c.cc)}</span><a href="/world/${c.cc}">${cname(c.cc)}</a>${entered(c.cc) ? html`<span class="tag">${Y()}</span>` : html`<span class="num dim small">${t('inT', { t: span(c.at - now()) })}</span>`}</li>`)}`); };
+        // The visitor's chosen country and the one they are in now stay on top, twice the size. The second follows the device clock, which matters in countries with several time zones.
+        const mine = S.me?.cc, here = S.here, q = $('[data-q]', root);
+        const big = (cc, ms, label) => html`<a class="cbig" href="/world/${cc}"><span class="flag">${flag(cc)}</span><span class="cn"><small>${label}</small><b>${cname(cc)}</b></span>${now() >= ms ? html`<span class="ct in">${t('inYear', { y: Y() })}</span>` : html`<span class="ct num" role="timer" data-at="${ms}"></span>`}</a>`;
+        const draw = () => {
+          const lm = localMidnight(), f = q.value.toLocaleLowerCase(LOC());
+          put($('[data-top]', root), html`${mine ? big(mine, mine === here ? lm : at(mine), mine === here ? `${t('country')} · ${t('hereC')}` : t('country')) : html`<button class="cbig alt" data-act="pick"><span class="flag">🏳️</span><span class="cn"><small>${t('country')}</small><b>${t('pickC')}</b></span></button>`}${here && here !== mine ? big(here, lm, t('hereC')) : ''}`);
+          put($('[data-l]', root), html`${sorted().sort((a, b) => entered(a.cc) - entered(b.cc)).filter(c => (f ? cname(c.cc).toLocaleLowerCase(LOC()).includes(f) : c.cc !== mine && c.cc !== here)).map(c => html`<li><span class="flag">${flag(c.cc)}</span><a href="/world/${c.cc}">${cname(c.cc)}</a>${entered(c.cc) ? html`<span class="tag">${Y()}</span>` : html`<span class="num ctick" data-at="${c.at}"></span>`}</li>`)}`);
+          tick();
+        };
+        const tick = () => {
+          roll(); let flip = false; for (const e of root.querySelectorAll('[data-at]')) { const d = e.dataset.at - now(); if (d <= 0) flip = true; else { e.textContent = span(d); e.closest('li, .cbig').classList.toggle('last', !S.world.season && d < LAST); } } if (flip) return draw();
+          if (S.world.season) return;
+          const l = sorted(), all = l.filter(c => c.at === l[0].at), d = l[0].at - now(), c = all.slice(0, 3).map(c => `${flag(c.cc)} ${cname(c.cc)}`).join(', ') + (all.length > 3 ? ` +${all.length - 3}` : ''), el = $('[data-m59]', root);
+          el.classList.toggle('last', d < LAST); put(el, d < LAST ? html`<b>${t('is59')}</b> <span>${c}</span>` : html`<b>${t('next59')}</b> <span>${c}</span> <span class="num">${span(d - LAST)}</span>`);
+        };
         q.oninput = draw; draw();
+        return every(1000, tick);
       },
     };
   },
@@ -232,17 +255,17 @@ async function country(cc) {
   const evs = [[-3 * 36e5, t('ev1', { g: t('g_' + g, { y: Y() }) }), path(g)], [-15 * 6e4, t('ev2'), '/chat/' + cc], [0, t('ev3'), '/']];
   const hhmm = ms => fmt(ms, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   return {
-    html: html`<div class="two"><section class="stack"><div class="chead"><span class="bigflag" aria-hidden="true">${flag(cc)}</span><h1>${cname(cc)}</h1>${c.hi ? html`<p class="hi">${c.hi}</p>` : ''}<p class="code num" data-k></p></div>
+    html: html`<div class="two"><section class="stack"><div class="chead"><span class="bigflag" aria-hidden="true">${flag(cc)}</span><h1>${cname(cc)}</h1>${c.hi ? html`<p class="hi">${c.hi}</p>` : ''}${S.world.season ? '' : html`<p class="small" data-kl>${t('toNext')}</p>`}<p class="code num" data-k></p></div>
       <h2>${t('traditions')}</h2>${c.items ? html`<ul class="list">${c.items.map(i => html`<li><span>✦</span><span>${trad(i)}</span></li>`)}</ul>` : html`<p class="dim">${t('noTrad')}</p>`}
-      <h2>${t('tonight')}</h2><ul class="list plan">${evs.map(([d, x, p]) => html`<li><b class="num">${d ? (d === -9e5 ? '23:45' : '21:00') : '00:00'}</b><a href="${p}">${x}</a><span class="dim small">${t('yourTime', { t: hhmm(c.at + d) })}</span></li>`)}</ul>
+      ${S.world.season ? html`<h2>${t('tonight')}</h2><ul class="list plan">${evs.map(([d, x, p]) => html`<li><b class="num">${d ? (d === -9e5 ? '23:45' : '21:00') : '00:00'}</b><a href="${p}">${x}</a><span class="dim small">${t('yourTime', { t: hhmm(c.at + d) })}</span></li>`)}</ul>` : ''}
       <div class="row"><a class="btn alt" href="/chat/${cc}">${t('chat')}</a><a class="btn alt" href="${path(g)}">${ICON[g]} ${t('g_' + g, { y: Y() })}</a></div></section>
-      <section class="stack">${own ? html`<p class="dim">${t('ownC')}</p>` : html`<form class="panel stack" data-greet><h2>${t('noteTo', { c: cname(cc) })}</h2><textarea name="text" maxlength="200" required placeholder="${t('notePh')}" aria-label="${t('msg')}"></textarea><p class="small dim">${entered(cc) ? t('noteEntered', { y: Y() }) : S.me && entered(S.me.cc) ? t('noteFuture', { y: Y() }) : t('noteSealed')}</p><div><button>${t('send')}</button></div></form>`}
+      <section class="stack">${own ? html`<p class="dim">${t('ownC')}</p>` : html`<form class="panel stack" data-greet><h2>${t('noteTo', { c: cname(cc) })}</h2><textarea name="text" maxlength="200" required placeholder="${t('notePh')}" aria-label="${t('msg')}"></textarea><p class="small dim">${!S.world.season || entered(cc) ? t('noteEntered', { y: Y() }) : S.me && entered(S.me.cc) ? t('noteFuture', { y: Y() }) : t('noteSealed')}</p><div><button>${t('send')}</button></div></form>`}
       <h2>${t('exchange')}</h2><div data-posts></div>${own || !S.me ? postForm() : ''}</section></div>${ad('world')}`,
     act: { rep, like: b => P.like(b) },
     mount: root => {
       P = posts(root, { cc, sort: 'top' }); P.load();
       const f = $('[data-greet]', root); if (f) f.onsubmit = async e => { e.preventDefault(); const text = f.elements.text.value; if (!(await needMe())) return; if (S.me.cc === cc) return render(); try { await api('greetings', { to: cc, text }); f.reset(); toast(t('sent')); } catch (x) { oops(x); } };
-      return every(1000, () => { $('[data-k]', root).textContent = entered(cc) ? t('inYear', { y: Y() }) : span(c.at - now()); });
+      return every(1000, () => { roll(); if (!S.world.season) $('[data-kl]', root).textContent = t(c.at - now() < LAST ? 'is59' : 'toNext'); $('[data-k]', root).textContent = entered(cc) ? t('inYear', { y: Y() }) : span(c.at - now()); });
     },
   };
 }
@@ -322,6 +345,6 @@ async function match(id) {
 }
 
 // --- start ---
-const w = await api('world'); S.world = w; S.skew = w.now - Date.now(); [S.me, S.here] = [(await api('me')).me, (await api('guess?tz=' + encodeURIComponent(deviceZone))).cc];
+const w = await api('world'); S.world = w; setOff(!w.season); S.skew = w.now - Date.now(); [S.me, S.here] = [(await api('me')).me, (await api('guess?tz=' + encodeURIComponent(deviceZone))).cc];
 render(); try { if (!sessionStorage.seen) { sessionStorage.seen = 1; api('visit', { src: source() }).catch(() => {}); } else source(); } catch {}
-every(1000, () => { const d = S.world && localMidnight() - now(), el = $('#left'); if (!el.hidden) el.textContent = d == null ? '' : d > 0 ? span(d) : String(Y()); });
+every(1000, () => { roll(); const d = localMidnight() - now(), el = $('#left'); if (!el.hidden) el.textContent = d == null ? '' : d > 0 ? span(d) : String(Y()); });

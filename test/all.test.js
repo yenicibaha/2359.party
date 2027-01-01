@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { midnight, targetYear, isCountry } from '../lib/geo.js';
+import { midnight, targetYear, isCountry, season, dayEnd, ZONES } from '../lib/geo.js';
 import { makeCard, fullRows, Room } from '../lib/tombala.js';
 import { makeQuestions, QUESTION_MS } from '../lib/questions.js';
 import { Cup, ROUNDS } from '../lib/cup.js';
@@ -9,10 +9,20 @@ import { createApp } from '../server.js';
 import { Match, NAMES, GAMES } from '../public/shared/games.js';
 import { makeTeams } from '../lib/arena.js';
 
+test('every country counts to the end of its own day', () => {
+  const clock = (cc, t) => new Intl.DateTimeFormat('en-GB', { timeZone: ZONES[cc][0], dateStyle: 'short', timeStyle: 'medium' }).format(t);
+  assert.equal(dayEnd('TR', Date.UTC(2027, 0, 2, 20, 59, 59)), Date.UTC(2027, 0, 2, 21)); assert.equal(dayEnd('TR', Date.UTC(2027, 0, 2, 21)), Date.UTC(2027, 0, 3, 21));
+  // An ordinary day, plus days around clock changes, some of which happen exactly at midnight (Chile, Lebanon, Egypt, Cuba).
+  for (const t of [Date.UTC(2027, 0, 2, 13, 7), Date.UTC(2027, 2, 13, 15), Date.UTC(2027, 2, 27, 15), Date.UTC(2027, 3, 3, 15), Date.UTC(2027, 3, 29, 15), Date.UTC(2027, 8, 4, 15), Date.UTC(2027, 9, 30, 15)]) for (const cc of Object.keys(ZONES)) {
+    const at = dayEnd(cc, t), day = x => clock(cc, x).slice(0, 10);
+    assert.ok(at > t && at - t <= 25 * 36e5, cc); assert.equal(day(at - 1000), day(t), `${cc} ${clock(cc, t)}`); assert.notEqual(day(at), day(t), cc);
+  }
+});
 test('midnights match known UTC offsets', () => {
   const at = (cc, iso) => assert.equal(new Date(midnight(cc, 2027)).toISOString(), iso + ':00.000Z', cc);
   at('TR', '2026-12-31T21:00'); at('KI', '2026-12-31T10:00'); at('NZ', '2026-12-31T11:00'); at('US', '2027-01-01T05:00'); at('IN', '2026-12-31T18:30'); at('AU', '2026-12-31T13:00');
   assert.equal(targetYear(Date.UTC(2026, 11, 22)), 2027); assert.equal(targetYear(Date.UTC(2027, 0, 2)), 2027);
+  for (const [t, on] of [[Date.UTC(2026, 10, 30), false, 2027], [Date.UTC(2026, 11, 1), true, 2027], [Date.UTC(2027, 0, 1, 10, 59), true, 2027], [Date.UTC(2027, 0, 1, 11), false, 2028], [Date.UTC(2027, 6, 1), false, 2028], [Date.UTC(2027, 11, 1), true, 2028]]) { assert.equal(season(t), on, new Date(t).toISOString()); }
   assert.ok(!isCountry('__proto__') && !isCountry('XX'));
 });
 test('tombala cards are always valid', () => {
